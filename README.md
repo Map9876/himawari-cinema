@@ -141,3 +141,9 @@ GitHub 现成实现：
 - `scripts/make_sequence.py`：4 帧 L1 → RGB + 云 alpha，质量好（真实台风涡旋、夜侧分界）
 - `scripts/render_timeseries.py`：快速版时间序列渲染，输出 4 帧 + `out/timeseries.mp4`。但地表用固定灰蓝、云采样映射有偏差，**画质差，不作为成果**
 - 正确做法：逐帧把 `textures/sequence/rgb_XX.png` + `cloud_XX.png` 喂进已验证高质量的 `render_volumetric_jpg.py`（物理 CTH 驱动），再合成视频。下一步做这个。
+
+## 时间序列渲染结论（2026-12-04）
+
+- 高质量时间序列 4 帧已渲染（`out/frames/seq_vol_00..03.png` + `out/timeseries_hq.mp4`），但**画质不合格**：L1 自合成 RGB 的绿通道用近红外近似，在海洋上变成荧光青；云层呈白噪声。
+- 修正方案：CTH 用 L1 红外反演（物理正确，已验证），颜色用 NSMC 成品真彩色 JPG（11K，视觉正确）。两层分离，不混用 L1 RGB。
+- 之前 `render_volumetric_jpg.py` + `split_layers.py`（从 11K JPG 提云层）+ `cth_physical.npy`（L1 反演高度）是最佳组合，已出过一张合格图 `out/frames/vol_0000.png`。
