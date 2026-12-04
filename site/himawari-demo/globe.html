@@ -1,0 +1,194 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Himawari 9 · 真球多图层融合原型</title>
+<style>
+html,body{margin:0;height:100%;background:#05070d;overflow:hidden;color:#fff;font-family:system-ui}
+#c{display:block;width:100%;height:100%}
+.hud{position:fixed;left:16px;top:16px;font-size:12px;line-height:1.7;background:rgba(0,0,0,.55);padding:10px 12px;border-radius:8px;pointer-events:none;z-index:2}
+.ctrl{position:fixed;right:14px;bottom:14px;z-index:2;display:grid;gap:6px;justify-items:end}
+button{font-size:12px;padding:7px 13px;border-radius:999px;border:1px solid #fb7299;background:rgba(0,0,0,.5);color:#fff;cursor:pointer}
+label{font-size:11px;background:rgba(0,0,0,.5);padding:6px 10px;border-radius:999px;display:flex;align-items:center;gap:6px}
+input[type=range]{width:100px}
+</style>
+</head>
+<body>
+<canvas id="c" role="img" aria-label="Himawari-9 真球多图层融合演示"></canvas>
+<div class="hud">Himawari-9 · 2026-12-04 03:00 UTC · 真球多图层<br>
+<strong>图层</strong>：Blue Marble 地表 + 夜光 + 云层 + Himawari 真彩色<br>
+<strong>数据源</strong>：NICT Himawari / NASA Blue Marble（webgl-earth）<br>
+<strong>渲染</strong>：Three.js ShaderMaterial · 相机关键帧运镜</div>
+<div class="ctrl">
+  <label>云层 <input id="cloudMix" type="range" min="0" max="1" step="0.05" value="0.65"></label>
+  <label>夜光 <input id="nightMix" type="range" min="0" max="1" step="0.05" value="0.35"></label>
+  <label>Himawari <input id="himMix" type="range" min="0" max="1" step="0.05" value="0.75"></label>
+  <button id="replay">重新运镜 ↻</button>
+</div>
+<script type="module">
+import * as THREE from 'https://unpkg.com/three@0.180.0/build/three.module.js';
+
+const canvas = document.getElementById('c');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(42, 1, 0.1, 1000);
+
+// ---- 纹理加载 ----
+const loader = new THREE.TextureLoader();
+function tex(path, srgb = true) {
+  const t = loader.load(path);
+  if (srgb) t.colorSpace = THREE.SRGBColorSpace;
+  t.wrapS = THREE.RepeatWrapping;
+  t.anisotropy = renderer.capabilities.getMaxAnisotropy();
+  return t;
+}
+const dayTex = tex('./textures/2_no_clouds_4k.jpg');       // 陆地表：含植被/沙漠/海洋
+const cloudTex = tex('./textures/fair_clouds_4k.png');     // 全球云层（静态）
+const himTex = tex('./earth.png');                          // Himawari 真彩色圆盘（球面效果图）
+const bumpTex = tex('./textures/elev_bump_4k.jpg', false);  // 地形起伏
+const starTex = tex('./textures/galaxy_starfield.png');     // 星空背景
+
+// ---- Shader：地表 + 夜光近似 + 云层 + 太阳光照 ----
+const uniforms = {
+  uDay: { value: dayTex },
+  uCloud: { value: cloudTex },
+  uHim: { value: himTex },
+  uBump: { value: bumpTex },
+  uSun: { value: new THREE.Vector3(1, 0.35, 0.6).normalize() },
+  uCamera: { value: new THREE.Vector3() },
+  uCloudMix: { value: 0.65 },
+  uNightMix: { value: 0.35 },
+  uHimMix: { value: 0.75 },
+  uTime: { value: 0 },
+};
+const material = new THREE.ShaderMaterial({
+  uniforms,
+  vertexShader: `
+    varying vec2 vUv;
+    varying vec3 vNormalW;
+    varying vec3 vPosW;
+    void main() {
+      vUv = uv;
+      vNormalW = normalize(mat3(modelMatrix) * normal);
+      vec4 wp = modelMatrix * vec4(position, 1.0);
+      vPosW = wp.xyz;
+      gl_Position = projectionMatrix * viewMatrix * wp;
+    }
+  `,
+  fragmentShader: `
+    uniform sampler2D uDay;
+    uniform sampler2D uCloud;
+    uniform sampler2D uHim;
+    uniform sampler2D uBump;
+    uniform vec3 uSun;
+    uniform vec3 uCamera;
+    uniform float uCloudMix;
+    uniform float uNightMix;
+    uniform float uHimMix;
+    uniform float uTime;
+    varying vec2 vUv;
+    varying vec3 vNormalW;
+    varying vec3 vPosW;
+    void main() {
+      vec3 day = texture2D(uDay, vUv).rgb;
+      vec4 cloud = texture2D(uCloud, vUv + vec2(uTime * 0.002, 0.0));
+      float bump = texture2D(uBump, vUv).r;
+
+      vec3 N = normalize(vNormalW);
+      vec3 V = normalize(uCamera - vPosW);
+      float ndl = max(dot(N, normalize(uSun)), 0.0);
+      float twilight = smoothstep(-0.18, 0.25, dot(N, normalize(uSun)));
+
+      // 昼半球：地表 + 云；夜半球：暗地表 + 城市灯光近似（陆地亮区）
+      vec3 lit = day * (0.18 + 0.95 * ndl);
+      float land = step(0.12, bump) * (1.0 - smoothstep(0.42, 0.52, day.b));
+      vec3 city = vec3(1.0, 0.72, 0.32) * land * (1.0 - twilight) * 0.45 * uNightMix;
+      vec3 col = lit + city;
+
+      // 云层：只在受光面明显，夜面保留弱轮廓
+      float ca = cloud.a * uCloudMix * (0.25 + 0.75 * ndl);
+      col = mix(col, vec3(0.92, 0.95, 1.0), clamp(ca, 0.0, 0.85));
+
+      // ---- Himawari 真彩色圆盘叠加 ----
+      // 卫星在东经 140°、赤道上空；把球面法线投影到卫星正对平面，得到圆盘 UV。
+      // 圆盘图从 -70° 到 +70° 覆盖地球，投影用 orthographic 近似（边缘略拉伸，可接受）。
+      vec3 satDir = normalize(vec3(0.0, 0.0, 1.0)); // 卫星方向（世界坐标，球不倾斜时）
+      // 用局部法线（相对球）更稳定：vUv 的 u=0.5 对应经度 0，Himawari 中心在东经 140° → u≈0.889
+      float lon = (vUv.x - 0.5) * 6.2831853;       // -π..π
+      float lat = (vUv.y - 0.5) * 3.1415926;       // -π/2..π/2
+      float dLon = lon - 2.44346;                   // 140° in radians
+      // 归一化到 [-1,1] 圆盘坐标（简化正交投影）
+      float dx = sin(dLon) * cos(lat);
+      float dy = sin(lat);
+      float r = length(vec2(dx, dy));
+      if (r < 1.0 && cos(dLon) > 0.0) {
+        vec2 diskUv = vec2(dx, dy) * 0.5 + 0.5;
+        vec3 him = texture2D(uHim, diskUv).rgb;
+        // 只在卫星可见半球叠加，边缘羽化
+        float edge = 1.0 - smoothstep(0.86, 1.0, r);
+        float litMask = smoothstep(-0.1, 0.2, dot(N, normalize(uSun)));
+        float w = uHimMix * edge * litMask;
+        col = mix(col, him, clamp(w, 0.0, 0.9));
+      }
+
+      // 边缘大气散射
+      float rim = pow(1.0 - max(dot(N, V), 0.0), 3.0);
+      col += vec3(0.18, 0.38, 0.75) * rim * 0.55;
+
+      gl_FragColor = vec4(col, 1.0);
+    }
+  `,
+});
+
+const globe = new THREE.Mesh(new THREE.SphereGeometry(4, 96, 96), material);
+globe.rotation.y = 2.6; // 对准西太平洋/澳大利亚
+scene.add(globe);
+
+// 外层大气光晕
+const glow = new THREE.Mesh(
+  new THREE.SphereGeometry(4.16, 64, 64),
+  new THREE.MeshBasicMaterial({ color: 0x2a6fd6, transparent: true, opacity: 0.09, side: THREE.BackSide, depthWrite: false }),
+);
+scene.add(glow);
+
+// 星空背景
+const bg = new THREE.Mesh(
+  new THREE.SphereGeometry(250, 32, 32),
+  new THREE.MeshBasicMaterial({ map: starTex, side: THREE.BackSide, depthWrite: false }),
+);
+scene.add(bg);
+
+function resize() {
+  const w = innerWidth, h = innerHeight;
+  renderer.setSize(w, h, false);
+  camera.aspect = w / h;
+  camera.updateProjectionMatrix();
+}
+addEventListener('resize', resize); resize();
+
+let t0 = performance.now();
+document.getElementById('replay').onclick = () => { t0 = performance.now(); };
+document.getElementById('cloudMix').oninput = (e) => { uniforms.uCloudMix.value = +e.target.value; };
+document.getElementById('nightMix').oninput = (e) => { uniforms.uNightMix.value = +e.target.value; };
+document.getElementById('himMix').oninput = (e) => { uniforms.uHimMix.value = +e.target.value; };
+
+function frame(now) {
+  const t = (now - t0) / 1000;
+  const k = Math.min(1, t / 14);
+  const e = 1 - Math.pow(1 - k, 3);
+  // 从 22 单位外推近到 7.2；同时绕到西太平洋上空
+  camera.position.set(14 * (1 - e), 3.5 * (1 - e), 22 - 14.8 * e);
+  camera.lookAt(0, 0, 0);
+  globe.rotation.y = 2.6 + 0.45 * e;
+  uniforms.uCamera.value.copy(camera.position);
+  uniforms.uTime.value = t;
+  renderer.render(scene, camera);
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>

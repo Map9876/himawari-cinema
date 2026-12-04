@@ -1,0 +1,8 @@
+# 原始数据太大不入库（1.4GB/帧），用 scripts/fetch_l2.py 重新下载
+data/l2/raw/
+data/l2/projected/*.npz
+# 渲染帧与视频
+out/
+# 纹理来自公开源，用 scripts/fetch_textures.py 重新下载
+textures/
+__pycache__/

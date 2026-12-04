@@ -1,0 +1,57 @@
+# Himawari Cinema
+
+Himawari-9 气象卫星数据 → 电影级三维地球云层动画。从 NOAA Open Data 取真实 L2 云产品，生成 3D 密度场，离线 raymarching 渲染，球面运镜。
+
+**与 Cadence 音乐项目无关**，独立仓库。
+
+## 管线层级（L1–L14）
+
+| 层 | 内容 | 状态 |
+|---|---|---|
+| L1 | 数据源：NOAA `noaa-himawari8` S3 公开桶，CHGT/CMSK/CPHS L2 产品 | ✅ |
+| L2 | 数据下载与缓存脚本（10 分钟帧，5500²） | ✅ |
+| L3 | 云掩膜 + 概率 + 云顶高度 + 光学深度 + 相态提取 | ✅ |
+| L4 | 2D L2 场 → 3D 密度体（垂直剖面 + FBM/Perlin-Worley 侵蚀） | ✅ |
+| L5 | CPU raymarching：Beer-Lambert + Frostbite 能量守恒积分 | ✅ |
+| L6 | 双叶 HG 相位 + silver lining + powder effect | ✅ |
+| L7 | 朝太阳自阴影（4 次指数步长） | ✅ |
+| L8 | Aerial perspective + ambient + SH 环境光 | ✅ |
+| L9 | 球面投影：全圆盘 L2 → 球壳纹理（GOES-R PUG §5.1.2.8） | ⬜ |
+| L10 | 地表底图（Blue Marble）+ 夜光（Black Marble）叠加 | ⬜ |
+| L11 | 时间序列：多帧 L2 → VDB 序列 + 光流插值 | ⬜ |
+| L12 | 相机轨迹：从太空一镜到底到地面（keyframe + slerp） | ⬜ |
+| L13 | 高质量离线渲染：Blender/Houdini 或 GPU raymarch + EXR 分 pass | ⬜ |
+| L14 | 后期：Filmlight 风格调色 + 合成 + 视频编码 | ⬜ |
+
+## 数据获取
+
+```bash
+python3 scripts/fetch_l2.py 2025-11-15 00:00
+# 下载 CHGT(云顶高度/光学深度) + CMSK(云掩膜/云概率) + CPHS(相态) 到 data/l2/
+# 每帧约 1.4GB，不入库
+```
+
+数据源路径：
+```
+https://noaa-himawari8.s3.amazonaws.com/AHI-L2-FLDK-Clouds/YYYY/MM/DD/HHMM/AHI-CHGT_*.nc
+```
+
+## 单帧渲染（L1–L8 已验证）
+
+```bash
+python3 scripts/render-real-cloud.py
+# 输出 out/real-cloud-raymarch.png（480×270 / 64 步 / CPU 16.7s）
+```
+
+## 文档
+
+- `docs/volumetric-cloud-render-pipeline.md` — 论文与八步管线
+- `docs/shader-learning-sources.md` — 具体 shader 从哪学（course notes / Shadertoy / 光影包 / 博客）
+- `docs/weather-visualization-research.md` — 气象可视化项目调研
+- `docs/himawari-3d-prototype.md` — 早期 Three.js 原型与数据源发现
+
+## 当前进度（2026-12-04）
+
+L1–L8 已验证（真实 L2 数据 → 体积 raymarching 出图），L9 球面投影已跑通，L10 地表/夜光已接入，`scripts/render_globe.py` 可出球面运镜帧（当前云层过糊，待修 L11 采样与 L13 质量）。
+
+L1–L14 全部结构已搭好，逐步完善中。用户要求：不要停，全部做完。

@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Himawari 9 · 球面运镜原型</title>
+<style>
+html,body{margin:0;height:100%;background:#05070d;overflow:hidden;color:#fff;font-family:system-ui}
+#c{display:block;width:100%;height:100%}
+.hud{position:fixed;left:16px;top:16px;font-size:12px;line-height:1.6;background:rgba(0,0,0,.5);padding:10px 12px;border-radius:8px;pointer-events:none}
+button{position:fixed;right:16px;bottom:16px;font-size:13px;padding:8px 14px;border-radius:999px;border:1px solid #fb7299;background:transparent;color:#fff;cursor:pointer}
+</style></head>
+<body>
+<canvas id="c" role="img" aria-label="Himawari-9 卫星云图球面运镜演示"></canvas>
+<div class="hud">Himawari-9 · 2026-12-04 03:00 UTC<br>数据源：NICT himawari8.nict.go.jp<br>真彩色 2200px · billboard 运镜原型</div>
+<button id="replay">重新运镜 ↻</button>
+<script type="module">
+import * as THREE from 'https://unpkg.com/three@0.180.0/build/three.module.js';
+const canvas=document.getElementById('c');
+const renderer=new THREE.WebGLRenderer({canvas,antialias:true});
+renderer.setPixelRatio(Math.min(devicePixelRatio,2));
+const scene=new THREE.Scene();
+const camera=new THREE.PerspectiveCamera(45,1,0.1,1000);
+const tex=new THREE.TextureLoader().load('./earth.png');
+tex.colorSpace=THREE.SRGBColorSpace;
+const mat=new THREE.SpriteMaterial({map:tex,transparent:true,depthWrite:false});
+const earth=new THREE.Sprite(mat);
+earth.scale.set(10,10,1);
+scene.add(earth);
+// 星点背景
+const pts=[];for(let i=0;i<800;i++){pts.push((Math.random()-.5)*200,(Math.random()-.5)*200,(Math.random()-.5)*200);}
+const pg=new THREE.BufferGeometry();pg.setAttribute('position',new THREE.Float32BufferAttribute(pts,3));
+scene.add(new THREE.Points(pg,new THREE.PointsMaterial({color:0xffffff,size:0.15})));
+let t0=performance.now();
+function resize(){const w=innerWidth,h=innerHeight;renderer.setSize(w,h,false);camera.aspect=w/h;camera.updateProjectionMatrix();}
+addEventListener('resize',resize);resize();
+document.getElementById('replay').onclick=()=>{t0=performance.now();};
+function frame(now){
+  const t=(now-t0)/1000;
+  // 12 秒运镜：从 26 单位外推近到 8，同时轻微上下平移和旋转
+  const k=Math.min(1,t/12);
+  const e=1-Math.pow(1-k,3); // easeOutCubic
+  camera.position.set(0,0,26-18*e);
+  camera.lookAt(0,0,0);
+  earth.material.rotation=-0.35+0.7*e;
+  earth.scale.setScalar(10+4*e);
+  renderer.render(scene,camera);
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+</script></body></html>
