@@ -76,3 +76,41 @@ L1–L14 全部结构已搭好，逐步完善中。用户要求：不要停，�
 - 合成：两层在屏幕空间合成，云层按视线方向投影到画面
 
 下一步：实现这个两层合成，废弃 L9 投影路径（或修正后再用）。
+
+## L1 原始数据下载成功（2026-12-04）
+
+NSMC DataPortal API（cookie 登录态）可直接下载 HDF，**无需购物车/订单**：
+```
+POST https://data.nsmc.org.cn/DataPortal/v1/data/selection/file/download
+Cookie: SHIRO-JSESSIONID=...; AUTH-SHIRO-JSESSIONID=...
+form: downloadSource=&fileName=<文件名>&centerFlag=
+```
+已下载 2026-12-04 11:00 UTC 一帧：
+- FDI 500M（363MB，仅 CH02 红）
+- FDI 1000M（274MB，CH01/02/03，10992²）
+- GEO 4000M（88MB，太阳/卫星天顶角方位角，2748²）
+
+`scripts/synthesize_truecolor.py`：从 L1 原始 DN 用 `CALIBRATION_COEF(SCALE+OFFSET)` 线性定标 → 反射率 → 太阳天顶角校正 → 真彩色。输出 `out/truecolor_l1.png`（2199²），**带真实昼夜分界线**，比 NSMC 成品 JPG 更科学。
+
+L2 JPG 历史直链也可用：
+```
+http://img.nsmc.org.cn/CLOUDIMAGE/FY4B/AGRI/GCLR/DISK/FY4B-_AGRI--_N_DISK_1050E_L2-_GCLR_MULT_NOM_{start}_{end}_1000M_V0001.JPG
+```
+15 分钟一帧，实测下载 9.8MB。72h 清单 `.../GCLR/SEC/xml/FY4B-china-72h.xml`。
+
+GitHub 现成实现：
+- `li589/WebGIS` → `nsmc_portal.py`：完整逆向 NSMC 登录/检索/下载 API（RSA 密码 + 验证码 + tokensync），直接 POST 下载无需订单
+- `MartinYang75/FY4B_L1-L2/fy4b.py`：L1 HDF 读取 + 通道定标
+- `JStone2934/SatelliteWallpaper`：FY4B GCLR/SWCI JPG URL 模板 + 15 分钟轮询
+- `pytroll/satpy`、`ssec/polar2grid`：FY-4B AGRI reader（权威）
+
+## 多景深/云层立体分离（用户想法，架构可行）
+
+用户提出：云层与地球分离、前景/中景视差、类似泰拉瑞亚多层 / Depth Anything 景深。
+
+架构天然支持：三层不同半径的球壳 → 相机运动时投影位移天然不同（视差）。
+- 背景：纯无云地表（Blue Marble 或 L1 晴空合成），R=1.0
+- 中景：云顶高度场（L2 CTH）贴在 R+16km 球壳，带真实高度起伏
+- 前景：近地薄云 R+2km（可选）
+
+云层不是「一朵朵云」而是连续高度场（类似地形图 DEM），用 raymarching 渲染出厚度与凹凸——这是科学（CTH 真实测量）+ 美观（Perlin-Worley 侵蚀细节）的结合。从太空到地面的坠落动画中，云层在上方先看到，穿过云层后才看到地表——符合物理。
