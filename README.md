@@ -128,3 +128,10 @@ GitHub 现成实现：
 - `scripts/retrieve_cth.py`：**用 CALChannel13 LUT 把 DN→亮温**，再 `(288K−Tb)/6.5K/km` 反演云顶高度。结果均值 4.2km、云覆盖 42.5%，物理合理。之前用 `CALIBRATION_COEF` 线性定标是错的（那是辐射率不是亮温），LUT 才对。
 - `scripts/render_volumetric_jpg.py`：把物理 CTH 接进云壳 raymarching（48 步 + 3 步自阴影），输出 `out/frames/vol_0000.png`（1280×720）。云有真实厚度和起伏、地表分离、大气边缘清晰——目前最接近目标的图。
 - 云高来源优先级：`cth_physical.npy`（真实反演） > `cloud_height.npy`（亮度代理）
+
+## L11 时间序列数据就绪（2026-12-04）
+
+- 验证 NSMC 文件名规律可直接构造（无需检索 API）：`FY4B-_AGRI--_N_DISK_1050E_L1-_FDI-_MULT_NOM_{start}_{end}_1000M_V0001.HDF`，start 每 15 分钟递增
+- 批量下载 4 帧（11:00/11:15/11:30/11:45 UTC），每帧 240-273MB，共 1GB。偶发 121 字节失败响应（频控），重试即可
+- `scripts/make_sequence.py`：4 帧 L1 → 真彩色 RGB + 云 alpha（`textures/sequence/rgb_00..03.png`、`cloud_00..03.png`）
+- 序列帧能看到真实台风涡旋、夜侧分界、云系演变——做「云层按天/按时变化」动画的数据基础已就绪
