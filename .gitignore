@@ -6,3 +6,4 @@ out/
 # 纹理来自公开源，用 scripts/fetch_textures.py 重新下载
 textures/
 __pycache__/
+data/l1/
