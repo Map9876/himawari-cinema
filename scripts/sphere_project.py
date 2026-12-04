@@ -71,6 +71,20 @@ def main():
     mask, _ = project_to_geographic(mask_raw, lat_grid, lon_grid, order=0)
     prob, _ = project_to_geographic(prob_raw, lat_grid, lon_grid)
 
+    # 清理 L2 无效填充值（-128 / -999 / 极端负值与 >1 的概率）
+    for name, arr in [('top', top), ('tau', tau), ('mask', mask), ('prob', prob)]:
+        arr[~np.isfinite(arr)] = 0
+        arr[arr < -50] = 0
+    top[top > 30000] = 0
+    tau[tau > 100] = 0
+    mask[mask < 0] = 0
+    prob[prob < 0] = 0
+    prob[prob > 1] = 0
+    # 晴空/无效像素的云顶高度归零，避免后续统计污染
+    clear = (mask <= 0) | (prob <= 0.01)
+    top[clear] = 0
+    tau[clear] = 0
+
     np.savez_compressed(os.path.join(OUT, 'frame_20251115_0000.npz'),
                         top=top, tau=tau, mask=mask, prob=prob, valid=valid,
                         lat=lats, lon=lons)

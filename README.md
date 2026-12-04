@@ -55,3 +55,13 @@ python3 scripts/render-real-cloud.py
 L1–L8 已验证（真实 L2 数据 → 体积 raymarching 出图），L9 球面投影已跑通，L10 地表/夜光已接入，`scripts/render_globe.py` 可出球面运镜帧（当前云层过糊，待修 L11 采样与 L13 质量）。
 
 L1–L14 全部结构已搭好，逐步完善中。用户要求：不要停，全部做完。
+
+## 当前状态（更新）
+
+- L9 球面投影 ✅：`scripts/sphere_project.py`，NOAA L2 → 等经纬网格，清理无效值后云覆盖 30%、云顶均值 6.5km
+- L10 地表/夜光 ✅：Blue Marble + Earth Lights 纹理，昼夜混合
+- L11 云采样 ⚠️：双线性采样已修，当前是单层 alpha 混合（云量偏多），下一步与 L8 的 raymarching 层合成
+- L12 相机 ✅：对准 Himawari 140°E 视野，从太空推近
+- L13/L14 ⬜：高质量离线渲染与调色编码待做
+
+已知问题：`render_globe.py` 的云是单层 alpha 混合，不是体积 raymarching；正确做法是把 `render-real-cloud.py` 的体积云层作为 overlay 合成到球面背景上（两层独立渲染再合成）。

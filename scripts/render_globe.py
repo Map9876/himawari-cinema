@@ -43,13 +43,15 @@ def load_texture(path, size=(2048, 1024)):
 
 
 def sample_equirect(tex, lon, lat):
-    """等经纬纹理采样：lon/lat 单位度"""
+    """等经纬纹理双线性采样：lon/lat 单位度"""
     h, w = tex.shape[:2]
-    u = (lon + 180) / 360
-    v = (90 - lat) / 180
-    x = np.clip((u * w).astype(int), 0, w - 1)
-    y = np.clip((v * h).astype(int), 0, h - 1)
-    return tex[y, x]
+    u = (lon + 180) / 360 * w - 0.5
+    v = (90 - lat) / 180 * h - 0.5
+    x0 = int(np.floor(u)); y0 = int(np.floor(v))
+    fx = u - x0; fy = v - y0
+    x0 = np.clip(x0, 0, w-1); x1 = np.clip(x0+1, 0, w-1)
+    y0 = np.clip(y0, 0, h-1); y1 = np.clip(y0+1, 0, h-1)
+    return tex[y0,x0]*(1-fx)*(1-fy) + tex[y0,x1]*fx*(1-fy) + tex[y1,x0]*(1-fx)*fy + tex[y1,x1]*fx*fy
 
 
 def camera_ray(px, py, cam_pos, cam_target, fov=45):
@@ -90,10 +92,16 @@ def eci_to_latlon(p):
 
 def render_frame(frame_idx, total_frames, cloud_data, day_tex, night_tex, out_path):
     t0 = time.time()
-    # L12: 相机轨迹 — 从太空 (0,0,4.5) 推近到 (1.6, 0.3, 1.8)
+    # L12: 相机轨迹 — 对准 Himawari 视野中心（140°E）
+    # ECI 坐标：140°E 对应 x=cos(140°), y=sin(140°)
+    import math
+    lon0 = math.radians(SAT_LON)
+    target_dir = np.array([math.cos(lon0), math.sin(lon0), 0.15])
+    target_dir /= np.linalg.norm(target_dir)
     k = frame_idx / max(1, total_frames - 1)
     e = 1 - (1-k)**3
-    cam_pos = np.array([3.2*(1-e), 2.5*(1-e), 4.5 - 2.7*e])
+    dist = 4.5 - 2.9*e
+    cam_pos = target_dir * dist
     cam_target = np.array([0.0, 0.0, 0.0])
 
     img = np.zeros((H, W, 3), np.float32)
@@ -120,15 +128,22 @@ def render_frame(frame_idx, total_frames, cloud_data, day_tex, night_tex, out_pa
             ndl = max(0.0, float(np.dot(hit/R, sun_dir)))
             surface = day*(0.15+0.85*ndl) + night*(1-ndl)*0.6
 
-            # L11: 云层采样（最近邻查投影网格）
-            li = int(np.clip((lat - lats[0])/(lats[-1]-lats[0])*(len(lats)-1), 0, len(lats)-1))
-            oi = int(np.clip((lon - lons[0])/(lons[-1]-lons[0])*(len(lons)-1), 0, len(lons)-1))
-            c = mask[li, oi] * prob[li, oi]
-            if c > 0.05:
-                # 简化云叠加：用 L8 的散射近似
-                top_km = np.clip(top[li,oi], 0, 16)
-                alpha = np.clip(c * (0.4 + top_km/20), 0, 0.85)
-                cloud_col = np.array([0.92, 0.94, 0.98]) * (0.35+0.65*ndl)
+            # L11: 云层采样（双线性，按光学深度与云顶高度控制 alpha）
+            fy = np.clip((lat - lats[0])/(lats[-1]-lats[0])*(len(lats)-1), 0, len(lats)-1.001)
+            fx = np.clip((lon - lons[0])/(lons[-1]-lons[0])*(len(lons)-1), 0, len(lons)-1.001)
+            i0, j0 = int(fy), int(fx)
+            wy, wx = fy-i0, fx-j0
+            cloud = 0.0; top_km = 0.0
+            for dy in (0, 1):
+                for dx in (0, 1):
+                    weight = (wy if dy else 1-wy) * (wx if dx else 1-wx)
+                    cloud += mask[i0+dy, j0+dx] * prob[i0+dy, j0+dx] * weight
+                    top_km += top[i0+dy, j0+dx] * weight
+            if cloud > 0.08:
+                # 云越厚、云顶越高 → alpha 越大；受光面更亮
+                alpha = np.clip(cloud * (0.55 + np.clip(top_km/1000, 0, 16)/24), 0, 0.92)
+                shadow = 0.65 + 0.35*ndl
+                cloud_col = np.array([0.94, 0.96, 1.0]) * shadow
                 surface = surface*(1-alpha) + cloud_col*alpha
             # 边缘大气（Fresnel 近似）
             rim = (1 - max(0, float(np.dot(hit/R, -d))))**3
