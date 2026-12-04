@@ -35,7 +35,7 @@ CFAC = 0.151 / (IMG_SIZE / 2)   # rad/px
 
 
 def project_to_geographic(src, lat_grid, lon_grid, order=1):
-    """把圆盘图 src 按扫描角采样到 (lat, lon) 网格"""
+    """把圆盘图 src 按扫描角采样到 (lat, lon) 网格（src 保持原始 5500² 分辨率）"""
     lam = np.deg2rad(lon_grid - SAT_LON)
     phi = np.deg2rad(lat_grid)
     sx = H_SAT - R_EARTH * np.cos(phi) * np.cos(lam)
@@ -44,7 +44,9 @@ def project_to_geographic(src, lat_grid, lon_grid, order=1):
     # 只保留卫星可见且扫描角在圆盘内的点
     valid = sx > 0
     x = np.where(valid, np.arctan2(sy, sx) / CFAC + COFF, -1)
-    y = np.where(valid, -np.arctan2(sz, sx) / CFAC + COFF, -1)  # 图像 y 向下
+    # 图像 y 向下（北在上），所以取负；但 LiveMarble 用的是 +，因为它的 src 已经转置
+    # 这里保持 -，因为我们直接采样 h5py 读出的 [row,col]，row 0 是图像顶部
+    y = np.where(valid, np.arctan2(sz, sx) / CFAC + COFF, -1)
     inside = valid & (x >= 0) & (x < IMG_SIZE) & (y >= 0) & (y < IMG_SIZE)
     out = np.zeros(lat_grid.shape, dtype=src.dtype)
     coords = np.array([y[inside], x[inside]])
