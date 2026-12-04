@@ -120,3 +120,11 @@ GitHub 现成实现：
 `scripts/render_parallax.py`：云壳（R+12km）与地表（R）独立求交、独立采样，相机横移时两层产生视差。实测两帧间 21.8% 像素变化。构图为近地轨道掠地平线，云带浮在地表上方——用户要的「前景/中景分离」架构成立。
 
 当前差距：地表纹理用 Blue Marble 在这一帧主要是海洋（纯蓝），下一步换用自己的 L1 真彩色合成图并调整相机对准陆地。云层厚度目前用亮度近似，下一步接 L2 CTH 云顶高度做真实高度场。
+
+## 真实 CTH 反演成功（2026-12-04）
+
+- 通过 Playwright + 用户识别验证码完成 NSMC 登录，新 cookie 存 `/tmp/nsmc-cookies.txt`
+- 下载齐全 4 帧 HDF：FDI 500M/1000M/4000M（15 通道）+ GEO 4000M（708MB）
+- `scripts/retrieve_cth.py`：**用 CALChannel13 LUT 把 DN→亮温**，再 `(288K−Tb)/6.5K/km` 反演云顶高度。结果均值 4.2km、云覆盖 42.5%，物理合理。之前用 `CALIBRATION_COEF` 线性定标是错的（那是辐射率不是亮温），LUT 才对。
+- `scripts/render_volumetric_jpg.py`：把物理 CTH 接进云壳 raymarching（48 步 + 3 步自阴影），输出 `out/frames/vol_0000.png`（1280×720）。云有真实厚度和起伏、地表分离、大气边缘清晰——目前最接近目标的图。
+- 云高来源优先级：`cth_physical.npy`（真实反演） > `cloud_height.npy`（亮度代理）
