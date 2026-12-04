@@ -135,3 +135,9 @@ GitHub 现成实现：
 - 批量下载 4 帧（11:00/11:15/11:30/11:45 UTC），每帧 240-273MB，共 1GB。偶发 121 字节失败响应（频控），重试即可
 - `scripts/make_sequence.py`：4 帧 L1 → 真彩色 RGB + 云 alpha（`textures/sequence/rgb_00..03.png`、`cloud_00..03.png`）
 - 序列帧能看到真实台风涡旋、夜侧分界、云系演变——做「云层按天/按时变化」动画的数据基础已就绪
+
+## L11 时间序列渲染：数据通了，质量待提升
+
+- `scripts/make_sequence.py`：4 帧 L1 → RGB + 云 alpha，质量好（真实台风涡旋、夜侧分界）
+- `scripts/render_timeseries.py`：快速版时间序列渲染，输出 4 帧 + `out/timeseries.mp4`。但地表用固定灰蓝、云采样映射有偏差，**画质差，不作为成果**
+- 正确做法：逐帧把 `textures/sequence/rgb_XX.png` + `cloud_XX.png` 喂进已验证高质量的 `render_volumetric_jpg.py`（物理 CTH 驱动），再合成视频。下一步做这个。
